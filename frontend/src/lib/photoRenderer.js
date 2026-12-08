@@ -288,9 +288,65 @@ function drawRoundedRect(ctx, x, y, width, height, radius) {
   ctx.closePath();
 }
 
+function drawArrow(ctx, startX, startY, endX, endY, color, strokeWidth, headSize, fontScale) {
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const length = Math.hypot(dx, dy);
+  if (length < 4) return;
+
+  const angle = Math.atan2(dy, dx);
+  const lineW = Math.max(1.5, strokeWidth * fontScale);
+  const headLen = Math.max(6, (Number(headSize) || 13) * fontScale);
+  const headAngle = Math.PI / 6.5;
+
+  // Shorten shaft slightly so it meets the base of the arrowhead cleanly
+  const shaftEndX = endX - Math.cos(angle) * (headLen * 0.72);
+  const shaftEndY = endY - Math.sin(angle) * (headLen * 0.72);
+
+  ctx.save();
+  ctx.lineCap = "round";
+  ctx.lineJoin = "round";
+
+  // Subtle white contrast halo for readability over any photo background
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.75)";
+  ctx.lineWidth = lineW + Math.max(1.5, fontScale * 2);
+  ctx.beginPath();
+  ctx.moveTo(startX, startY);
+  ctx.lineTo(shaftEndX, shaftEndY);
+  ctx.stroke();
+
+  // Main colored shaft
+  ctx.strokeStyle = color;
+  ctx.lineWidth = lineW;
+  ctx.beginPath();
+  ctx.moveTo(startX, startY);
+  ctx.lineTo(shaftEndX, shaftEndY);
+  ctx.stroke();
+
+  // Arrowhead triangle with subtle white outline
+  const p1x = endX - headLen * Math.cos(angle - headAngle);
+  const p1y = endY - headLen * Math.sin(angle - headAngle);
+  const p2x = endX - headLen * Math.cos(angle + headAngle);
+  const p2y = endY - headLen * Math.sin(angle + headAngle);
+
+  ctx.beginPath();
+  ctx.moveTo(endX, endY);
+  ctx.lineTo(p1x, p1y);
+  ctx.lineTo(p2x, p2y);
+  ctx.closePath();
+
+  ctx.lineWidth = Math.max(1.2, fontScale * 1.6);
+  ctx.strokeStyle = "rgba(255, 255, 255, 0.85)";
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.fill();
+
+  ctx.restore();
+}
+
 /**
- * Renders the photograph with freeform positioned/styled layout elements
- * matching the interactive PhotoLayoutEditor 1:1.
+ * Renders the photograph with horizontal instructor labels and their
+ * connected draggable arrows matching the interactive PhotoLayoutEditor 1:1.
  *
  * @param {HTMLVideoElement | HTMLImageElement} source
  * @param {Array<object>} elements
@@ -321,6 +377,30 @@ export async function renderLayoutPhoto(source, elements = []) {
 
   const fontScale = photoWidth / 1200;
 
+  // Draw all arrows first so labels sit cleanly on top of arrow start points
+  for (const el of elements) {
+    const nameText = String(el?.name || "").trim();
+    const idText = String(el?.instructorId || "").trim();
+    if (!el || (!nameText && !idText) || !el.arrow) continue;
+
+    const sx = (el.arrow.startX / 100) * photoWidth;
+    const sy = (el.arrow.startY / 100) * photoHeight;
+    const ex = (el.arrow.endX / 100) * photoWidth;
+    const ey = (el.arrow.endY / 100) * photoHeight;
+    drawArrow(
+      ctx,
+      sx,
+      sy,
+      ex,
+      ey,
+      el.arrow.color || "#4169E1",
+      el.arrow.strokeWidth || 3,
+      el.arrow.headSize || 13,
+      fontScale
+    );
+  }
+
+  // Draw all instructor label boxes
   for (const el of elements) {
     const nameText = String(el?.name || "").trim();
     const idText = String(el?.instructorId || "").trim();
@@ -357,8 +437,9 @@ export async function renderLayoutPhoto(source, elements = []) {
     const padX = Math.max(8, Math.round(nameSize * 0.55));
     const maxTextWidth = Math.max(20, boxW - padX * 2);
 
+    const align = el.textAlign || "center";
     ctx.fillStyle = el.textColor || "#FFFFFF";
-    ctx.textAlign = "center";
+    ctx.textAlign = align;
     ctx.textBaseline = "top";
 
     ctx.font = `700 ${nameSize}px ${fontFamily}`;
@@ -375,12 +456,14 @@ export async function renderLayoutPhoto(source, elements = []) {
       idLines.length * idLineH;
 
     let cursorY = boxY + Math.max(2, (boxH - totalHeight) / 2);
-    const centerX = boxX + boxW / 2;
+    let textX = boxX + boxW / 2;
+    if (align === "left") textX = boxX + padX;
+    else if (align === "right") textX = boxX + boxW - padX;
 
     if (nameLines.length > 0) {
       ctx.font = `700 ${nameSize}px ${fontFamily}`;
       for (const line of nameLines) {
-        ctx.fillText(line, centerX, cursorY);
+        ctx.fillText(line, textX, cursorY);
         cursorY += nameLineH;
       }
       if (idLines.length > 0) cursorY += lineGap;
@@ -389,7 +472,7 @@ export async function renderLayoutPhoto(source, elements = []) {
     if (idLines.length > 0) {
       ctx.font = `500 ${idSize}px ${fontFamily}`;
       for (const line of idLines) {
-        ctx.fillText(line, centerX, cursorY);
+        ctx.fillText(line, textX, cursorY);
         cursorY += idLineH;
       }
     }

@@ -1,6 +1,8 @@
 const DB_NAME = "grooming-capture";
-const DB_VERSION = 2;
+const DB_VERSION = 3;
 const STORE_NAME = "sessions";
+const DEFAULTS_STORE_NAME = "defaults";
+const DEFAULT_CONFIG_KEY = "instructor-template";
 const LEGACY_STORE_NAME = "photos";
 
 function assertIndexedDB() {
@@ -28,6 +30,10 @@ function openDatabase() {
         if (!sessionsStore.indexNames.contains("createdAt")) {
           sessionsStore.createIndex("createdAt", "createdAt", { unique: false });
         }
+      }
+
+      if (!db.objectStoreNames.contains(DEFAULTS_STORE_NAME)) {
+        db.createObjectStore(DEFAULTS_STORE_NAME, { keyPath: "key" });
       }
 
       // Migrate any legacy v1 records from "photos" store if present
@@ -61,12 +67,12 @@ function openDatabase() {
   });
 }
 
-async function runTransaction(mode, operation) {
+async function runTransaction(mode, operation, storeName = STORE_NAME) {
   const db = await openDatabase();
   return new Promise((resolve, reject) => {
     let resultValue;
-    const transaction = db.transaction(STORE_NAME, mode);
-    const store = transaction.objectStore(STORE_NAME);
+    const transaction = db.transaction(storeName, mode);
+    const store = transaction.objectStore(storeName);
 
     let request;
     try {
@@ -204,6 +210,44 @@ export async function getSessionById(id) {
 export async function deleteSession(id) {
   if (!id) return;
   await runTransaction("readwrite", (store) => store.delete(id));
+}
+
+/**
+ * Saves default instructor names, IDs, and customized label/arrow layout template.
+ */
+export async function saveDefaultConfig(config) {
+  const record = {
+    key: DEFAULT_CONFIG_KEY,
+    heading: String(config?.heading || "GROOMING SESSION").trim() || "GROOMING SESSION",
+    instructors: Array.isArray(config?.instructors)
+      ? config.instructors.map((item, idx) => ({
+          uid: item?.uid || `inst-${idx + 1}`,
+          name: String(item?.name || ""),
+          instructorId: String(item?.instructorId || ""),
+        }))
+      : [],
+    layoutTemplate: Array.isArray(config?.layoutTemplate) ? config.layoutTemplate : [],
+    updatedAt: new Date().toISOString(),
+  };
+
+  await runTransaction("readwrite", (store) => store.put(record), DEFAULTS_STORE_NAME);
+  return record;
+}
+
+/**
+ * Loads saved default instructor configuration and layout template if present.
+ */
+export async function getDefaultConfig() {
+  try {
+    const item = await runTransaction(
+      "readonly",
+      (store) => store.get(DEFAULT_CONFIG_KEY),
+      DEFAULTS_STORE_NAME
+    );
+    return item || null;
+  } catch {
+    return null;
+  }
 }
 
 /**

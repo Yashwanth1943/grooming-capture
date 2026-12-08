@@ -5,9 +5,11 @@ import { CapturePage } from "./pages/CapturePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import {
   deleteSession,
+  getDefaultConfig,
   getSessions,
   getStorageEstimate,
   initializeDatabase,
+  saveDefaultConfig,
   saveSession,
 } from "./lib/sessionStore";
 
@@ -23,6 +25,7 @@ export default function App() {
   const [activePage, setActivePage] = useState("capture");
   const [heading, setHeading] = useState("GROOMING SESSION");
   const [instructors, setInstructors] = useState(createInitialInstructors);
+  const [defaultLayoutTemplate, setDefaultLayoutTemplate] = useState(null);
 
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(true);
@@ -56,6 +59,16 @@ export default function App() {
     (async () => {
       try {
         await initializeDatabase();
+        const savedDefaults = await getDefaultConfig();
+        if (active && savedDefaults) {
+          if (savedDefaults.heading) setHeading(savedDefaults.heading);
+          if (Array.isArray(savedDefaults.instructors) && savedDefaults.instructors.length > 0) {
+            setInstructors(savedDefaults.instructors);
+          }
+          if (Array.isArray(savedDefaults.layoutTemplate) && savedDefaults.layoutTemplate.length > 0) {
+            setDefaultLayoutTemplate(savedDefaults.layoutTemplate);
+          }
+        }
         if (active) {
           await refreshLibrary();
         }
@@ -102,6 +115,16 @@ export default function App() {
       return next;
     });
   }, []);
+
+  const handleSaveDefaultConfig = useCallback(
+    async (config) => {
+      const saved = await saveDefaultConfig(config);
+      setDefaultLayoutTemplate(saved.layoutTemplate || []);
+      await refreshLibrary();
+      return saved;
+    },
+    [refreshLibrary]
+  );
 
   const handleSaveSession = useCallback(
     async (sessionPayload) => {
@@ -167,6 +190,8 @@ export default function App() {
             heading={heading}
             onHeadingChange={setHeading}
             instructors={instructors}
+            defaultLayoutTemplate={defaultLayoutTemplate}
+            onSaveDefaultConfig={handleSaveDefaultConfig}
             onUpdateInstructor={handleUpdateInstructor}
             onAddInstructor={handleAddInstructor}
             onRemoveInstructor={handleRemoveInstructor}

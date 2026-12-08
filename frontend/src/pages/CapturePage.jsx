@@ -61,6 +61,8 @@ export function CapturePage({
   heading,
   onHeadingChange,
   instructors,
+  defaultLayoutTemplate,
+  onSaveDefaultConfig,
   onUpdateInstructor,
   onAddInstructor,
   onRemoveInstructor,
@@ -79,6 +81,15 @@ export function CapturePage({
   const [future, setFuture] = useState([]);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
+  const [savingDefault, setSavingDefault] = useState(false);
+  const [defaultSaved, setDefaultSaved] = useState(false);
+
+  const buildInitialLayout = useCallback(() => {
+    if (Array.isArray(defaultLayoutTemplate) && defaultLayoutTemplate.length > 0) {
+      return syncLayoutWithSession(defaultLayoutTemplate, instructors);
+    }
+    return createDefaultLayout(instructors);
+  }, [defaultLayoutTemplate, instructors]);
 
   // Revoke raw photo object URL on replace or unmount
   useEffect(() => {
@@ -102,9 +113,45 @@ export function CapturePage({
       }
       setLayoutElements(nextElements);
       setSaved(false);
+      setDefaultSaved(false);
     },
     [layoutElements]
   );
+
+  const handleResetElement = useCallback(
+    (elementId) => {
+      const defaults = createDefaultLayout(instructors);
+      const defEl = defaults.find((d) => d.id === elementId);
+      if (!defEl) return;
+      setPast((p) => [...p.slice(-29), layoutElements]);
+      setFuture([]);
+      setLayoutElements((prev) => prev.map((el) => (el.id === elementId ? defEl : el)));
+      setSaved(false);
+      setDefaultSaved(false);
+    },
+    [instructors, layoutElements]
+  );
+
+  const handleSaveDefault = useCallback(async () => {
+    if (!onSaveDefaultConfig || savingDefault) return;
+    setSavingDefault(true);
+    try {
+      await onSaveDefaultConfig({
+        heading,
+        instructors,
+        layoutTemplate: layoutElements,
+      });
+      setDefaultSaved(true);
+      onNotify(
+        "success",
+        "Default instructor names, label sizes, styles, and arrow settings saved."
+      );
+    } catch (err) {
+      onNotify("error", err.message || "Failed to save default configuration.");
+    } finally {
+      setSavingDefault(false);
+    }
+  }, [onSaveDefaultConfig, savingDefault, heading, instructors, layoutElements, onNotify]);
 
   const handleUndo = useCallback(() => {
     setPast((p) => {
@@ -155,10 +202,11 @@ export function CapturePage({
         source: "camera",
         createdAt: new Date().toISOString(),
       });
-      setLayoutElements(createDefaultLayout(instructors));
+      setLayoutElements(buildInitialLayout());
       setPast([]);
       setFuture([]);
       setSaved(false);
+      setDefaultSaved(false);
       camera.stopCamera();
       onNotify(
         "success",
@@ -198,10 +246,11 @@ export function CapturePage({
         source: "upload",
         createdAt: new Date().toISOString(),
       });
-      setLayoutElements(createDefaultLayout(instructors));
+      setLayoutElements(buildInitialLayout());
       setPast([]);
       setFuture([]);
       setSaved(false);
+      setDefaultSaved(false);
       onNotify(
         "success",
         "Photo loaded into layout editor. Drag or style elements, then download or save."
@@ -327,7 +376,11 @@ export function CapturePage({
               rawPhoto={rawPhoto}
               elements={layoutElements}
               onChangeElements={handleChangeElements}
+              onResetElement={handleResetElement}
               onResetLayout={handleResetLayout}
+              onSaveDefault={handleSaveDefault}
+              savingDefault={savingDefault}
+              defaultSaved={defaultSaved}
               onUndo={handleUndo}
               onRedo={handleRedo}
               canUndo={past.length > 0}
