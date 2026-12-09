@@ -63,6 +63,7 @@ export function CapturePage({
   instructors,
   defaultLayoutTemplate,
   onSaveDefaultConfig,
+  onNewSession,
   onUpdateInstructor,
   onAddInstructor,
   onRemoveInstructor,
@@ -286,6 +287,20 @@ export function CapturePage({
     await camera.startCamera();
   };
 
+  const handleNewSession = async () => {
+    camera.stopCamera();
+    setRawPhoto(null);
+    setLayoutElements([]);
+    setPast([]);
+    setFuture([]);
+    setSaved(false);
+    setDefaultSaved(false);
+    if (onNewSession) {
+      await onNewSession();
+    }
+    onNotify("success", "Started a new session with your saved instructor defaults.");
+  };
+
   const handleDownload = async () => {
     if (!rawPhoto || exporting) return;
     setExporting(true);
@@ -386,6 +401,7 @@ export function CapturePage({
               canUndo={past.length > 0}
               canRedo={future.length > 0}
               onRetake={handleRetake}
+              onNewSession={handleNewSession}
               onReplaceUpload={handleTriggerUpload}
               onUseCamera={handleUseCamera}
               onDownload={handleDownload}

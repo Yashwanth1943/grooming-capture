@@ -36,6 +36,7 @@ export function PhotoLayoutEditor({
   canUndo,
   canRedo,
   onRetake,
+  onNewSession,
   onReplaceUpload,
   onUseCamera,
   onDownload,
@@ -939,6 +940,14 @@ export function PhotoLayoutEditor({
               <span>Retake</span>
             </button>
           )}
+          <button
+            type="button"
+            className="secondary-button"
+            onClick={onNewSession}
+            disabled={exporting}
+          >
+            <span>New Session</span>
+          </button>
           <button
             type="button"
             className="secondary-button"

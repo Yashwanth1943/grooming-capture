@@ -1,31 +1,28 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { AlertCircle, CheckCircle2, X } from "lucide-react";
 import { Navbar } from "./components/Navbar";
 import { CapturePage } from "./pages/CapturePage";
 import { LibraryPage } from "./pages/LibraryPage";
 import {
+  createStarterInstructors,
   deleteSession,
-  getDefaultConfig,
+  getDefaultInstructors,
   getSessions,
   getStorageEstimate,
   initializeDatabase,
+  initializeDefaultInstructors,
   saveDefaultConfig,
   saveSession,
+  updateDefaultInstructors,
 } from "./lib/sessionStore";
-
-function createInitialInstructors() {
-  return Array.from({ length: 7 }, (_, i) => ({
-    uid: `inst-${i + 1}`,
-    name: `Instructor ${i + 1}`,
-    instructorId: `INS00${i + 1}`,
-  }));
-}
 
 export default function App() {
   const [activePage, setActivePage] = useState("capture");
   const [heading, setHeading] = useState("GROOMING SESSION");
-  const [instructors, setInstructors] = useState(createInitialInstructors);
+  const [instructors, setInstructors] = useState([]);
   const [defaultLayoutTemplate, setDefaultLayoutTemplate] = useState(null);
+  const [defaultsLoaded, setDefaultsLoaded] = useState(false);
+  const userEditedRef = useRef(false);
 
   const [sessions, setSessions] = useState([]);
   const [loadingSessions, setLoadingSessions] = useState(true);
@@ -59,21 +56,27 @@ export default function App() {
     (async () => {
       try {
         await initializeDatabase();
-        const savedDefaults = await getDefaultConfig();
+        const savedDefaults = await initializeDefaultInstructors();
         if (active && savedDefaults) {
           if (savedDefaults.heading) setHeading(savedDefaults.heading);
-          if (Array.isArray(savedDefaults.instructors) && savedDefaults.instructors.length > 0) {
+          if (Array.isArray(savedDefaults.instructors)) {
             setInstructors(savedDefaults.instructors);
           }
-          if (Array.isArray(savedDefaults.layoutTemplate) && savedDefaults.layoutTemplate.length > 0) {
+          if (
+            Array.isArray(savedDefaults.layoutTemplate) &&
+            savedDefaults.layoutTemplate.length > 0
+          ) {
             setDefaultLayoutTemplate(savedDefaults.layoutTemplate);
           }
+          setDefaultsLoaded(true);
         }
         if (active) {
           await refreshLibrary();
         }
       } catch (err) {
         if (active) {
+          setInstructors(createStarterInstructors());
+          setDefaultsLoaded(true);
           notify("error", `${err.message} Local storage may be restricted in this browser.`);
           setLoadingSessions(false);
         }
@@ -84,13 +87,37 @@ export default function App() {
     };
   }, [refreshLibrary, notify]);
 
+  // Automatically persist instructor and heading edits to IndexedDB after initial load
+  useEffect(() => {
+    if (!defaultsLoaded || !userEditedRef.current) return;
+    let active = true;
+    const timer = setTimeout(() => {
+      updateDefaultInstructors(instructors, heading).catch(() => {
+        if (active) {
+          notify("error", "Could not persist instructor changes to local storage.");
+        }
+      });
+    }, 120);
+    return () => {
+      active = false;
+      clearTimeout(timer);
+    };
+  }, [instructors, heading, defaultsLoaded, notify]);
+
+  const handleHeadingChange = useCallback((nextHeading) => {
+    userEditedRef.current = true;
+    setHeading(nextHeading);
+  }, []);
+
   const handleUpdateInstructor = useCallback((index, field, value) => {
+    userEditedRef.current = true;
     setInstructors((prev) =>
       prev.map((item, idx) => (idx === index ? { ...item, [field]: value } : item))
     );
   }, []);
 
   const handleAddInstructor = useCallback(() => {
+    userEditedRef.current = true;
     setInstructors((prev) => [
       ...prev,
       {
@@ -102,10 +129,12 @@ export default function App() {
   }, []);
 
   const handleRemoveInstructor = useCallback((index) => {
+    userEditedRef.current = true;
     setInstructors((prev) => prev.filter((_, idx) => idx !== index));
   }, []);
 
   const handleMoveInstructor = useCallback((index, direction) => {
+    userEditedRef.current = true;
     setInstructors((prev) => {
       const target = index + direction;
       if (target < 0 || target >= prev.length) return prev;
@@ -114,6 +143,22 @@ export default function App() {
       next.splice(target, 0, moved);
       return next;
     });
+  }, []);
+
+  const handleStartNewSession = useCallback(async () => {
+    const savedDefaults = await getDefaultInstructors();
+    if (savedDefaults) {
+      userEditedRef.current = false;
+      if (savedDefaults.heading) setHeading(savedDefaults.heading);
+      if (Array.isArray(savedDefaults.instructors)) {
+        setInstructors(savedDefaults.instructors);
+      }
+      setDefaultLayoutTemplate(
+        Array.isArray(savedDefaults.layoutTemplate) && savedDefaults.layoutTemplate.length > 0
+          ? savedDefaults.layoutTemplate
+          : null
+      );
+    }
   }, []);
 
   const handleSaveDefaultConfig = useCallback(
@@ -188,10 +233,11 @@ export default function App() {
         {activePage === "capture" ? (
           <CapturePage
             heading={heading}
-            onHeadingChange={setHeading}
+            onHeadingChange={handleHeadingChange}
             instructors={instructors}
             defaultLayoutTemplate={defaultLayoutTemplate}
             onSaveDefaultConfig={handleSaveDefaultConfig}
+            onNewSession={handleStartNewSession}
             onUpdateInstructor={handleUpdateInstructor}
             onAddInstructor={handleAddInstructor}
             onRemoveInstructor={handleRemoveInstructor}

@@ -251,6 +251,64 @@ export async function getDefaultConfig() {
 }
 
 /**
+ * Returns the 7 starter instructors used only on first installation.
+ */
+export function createStarterInstructors() {
+  return Array.from({ length: 7 }, (_, i) => ({
+    uid: `inst-${i + 1}`,
+    name: `Instructor ${i + 1}`,
+    instructorId: `INS00${i + 1}`,
+  }));
+}
+
+/**
+ * Loads saved default instructor configuration if present, or null.
+ */
+export async function getDefaultInstructors() {
+  return getDefaultConfig();
+}
+
+/**
+ * Saves the default instructor list to IndexedDB while preserving any
+ * previously saved layoutTemplate and heading.
+ */
+export async function saveDefaultInstructors(instructors, headingOverride) {
+  const existing = await getDefaultConfig();
+  return saveDefaultConfig({
+    heading:
+      headingOverride !== undefined
+        ? headingOverride
+        : existing?.heading || "GROOMING SESSION",
+    instructors,
+    layoutTemplate: existing?.layoutTemplate || [],
+  });
+}
+
+/**
+ * Updates the persisted default instructor list in IndexedDB.
+ */
+export async function updateDefaultInstructors(instructors, headingOverride) {
+  return saveDefaultInstructors(instructors, headingOverride);
+}
+
+/**
+ * Checks IndexedDB for saved default instructors; only initializes starter
+ * instructors on first installation when no saved configuration exists.
+ */
+export async function initializeDefaultInstructors() {
+  const existing = await getDefaultConfig();
+  if (existing && Array.isArray(existing.instructors)) {
+    return existing;
+  }
+
+  return saveDefaultConfig({
+    heading: "GROOMING SESSION",
+    instructors: createStarterInstructors(),
+    layoutTemplate: [],
+  });
+}
+
+/**
  * Returns browser storage estimate and persistence status.
  */
 export async function getStorageEstimate() {
